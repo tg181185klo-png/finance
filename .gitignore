@@ -7,4 +7,5 @@ out
 .env*.local
 .vercel
 data/store.json
+data/registry-comments.json
 .env*

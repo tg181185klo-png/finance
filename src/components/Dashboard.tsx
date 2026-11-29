@@ -1687,6 +1687,12 @@ export default function Dashboard({ onLogout }: DashboardProps = {}) {
               <span className="text-[11px] text-zinc-500">{period.label}</span>
             )}
             <ThemeToggle compact />
+            <a
+              href="/registry"
+              className="rounded border border-zinc-700 px-2 py-0.5 text-[11px] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100"
+            >
+              რეესტრი
+            </a>
             {onLogout && (
               <button
                 type="button"
