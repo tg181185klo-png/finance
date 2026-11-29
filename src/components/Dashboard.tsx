@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import type {
   AttendanceRecord,
   Branch,
@@ -175,6 +176,7 @@ export default function Dashboard({ onLogout }: DashboardProps = {}) {
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
   const [saveMsg, setSaveMsg] = useState("");
+  const [distribuciaNote, setDistribuciaNote] = useState("");
   const skipCashAutoSave = useRef(true);
   const skipStockAutoSave = useRef(true);
   /** Bumped on local patches so in-flight /api/store polls cannot overwrite fresher UI state. */
@@ -423,6 +425,37 @@ export default function Dashboard({ onLogout }: DashboardProps = {}) {
       window.removeEventListener("focus", refreshNow);
     };
   }, [loading, loadStore]);
+
+  useEffect(() => {
+    if (loading) return;
+    let stopped = false;
+    async function syncDistribucia() {
+      if (document.visibilityState === "hidden") return;
+      try {
+        const res = await fetch("/api/distribucia/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ auto: true, from: "2026-05-01" }),
+        });
+        const data = (await res.json()) as {
+          unchanged?: boolean;
+          imported?: number;
+          transactions?: Transaction[];
+        };
+        if (stopped || !res.ok || data.unchanged || !Array.isArray(data.transactions)) return;
+        applyLocalStore((prev) => ({ ...prev, transactions: data.transactions as Transaction[] }));
+        setDistribuciaNote(`დისტრიბუცია განახლდა · ${data.imported ?? 0} ხაზი`);
+      } catch {
+        if (!stopped) setDistribuciaNote("დისტრიბუციის სინქრონი ამ წუთში ვერ მოხერხდა");
+      }
+    }
+    void syncDistribucia();
+    const id = setInterval(syncDistribucia, 60_000);
+    return () => {
+      stopped = true;
+      clearInterval(id);
+    };
+  }, [loading, applyLocalStore]);
 
   const activeStore = store ?? mergeStore({});
   const tx = activeStore.transactions;
@@ -1633,6 +1666,7 @@ export default function Dashboard({ onLogout }: DashboardProps = {}) {
               {loading
                 ? "იტვირთება..."
                 : `${products.length} პროდუქტი · ${productSource === "google-sheets" ? "Google Sheets" : "ლოკალური ფაილი"}${productsUpdatedAt ? ` · ${formatDate(productsUpdatedAt)}` : ""}`}
+              {distribuciaNote && <span className="ml-1.5 text-violet-300">{distribuciaNote}</span>}
               {saveMsg && <span className="ml-1.5 text-emerald-400">{saveMsg}</span>}
             </p>
           </div>
@@ -1687,12 +1721,12 @@ export default function Dashboard({ onLogout }: DashboardProps = {}) {
               <span className="text-[11px] text-zinc-500">{period.label}</span>
             )}
             <ThemeToggle compact />
-            <a
+            <Link
               href="/registry"
               className="rounded border border-zinc-700 px-2 py-0.5 text-[11px] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100"
             >
               რეესტრი
-            </a>
+            </Link>
             {onLogout && (
               <button
                 type="button"
