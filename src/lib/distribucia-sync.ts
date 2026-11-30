@@ -193,6 +193,9 @@ export function ordersToSales(
         recurrence: "ერთჯერადი",
         source: "distribucia",
         distribuciaOrderId: order.id,
+        ...(order.consignment
+          ? { distribuciaConsignment: order.consignmentSettled ? ("settled" as const) : ("open" as const) }
+          : {}),
         ...(trackAsConsignment
           ? {
               creditPaid: settledAmount,
@@ -364,6 +367,7 @@ function stampOpenConsignment(transactions: Transaction[], orders: DistribuciaOr
     if (tx.type !== "sale" || !tx.distribuciaOrderId) return tx;
     const order = byOrder.get(tx.distribuciaOrderId);
     if (!order) return tx;
+    const flag = order.consignment ? (order.consignmentSettled ? ("settled" as const) : ("open" as const)) : undefined;
     const open = Boolean(order.consignment) && !order.consignmentSettled;
     if (open) {
       const due = order.consignmentDue || order.saleDate;
@@ -373,6 +377,7 @@ function stampOpenConsignment(transactions: Transaction[], orders: DistribuciaOr
       if (
         tx.paymentMethod === "კონსიგნაცია" &&
         tx.creditDueDate === due &&
+        tx.distribuciaConsignment === "open" &&
         Math.abs((tx.creditPaid ?? 0) - settledAmount) < 0.009
       ) {
         return tx;
@@ -386,6 +391,7 @@ function stampOpenConsignment(transactions: Transaction[], orders: DistribuciaOr
         creditDueDate: due,
         quantityDelivered: tx.quantity,
         deliveryCompletedAt: tx.deliveryCompletedAt ?? order.saleDate,
+        distribuciaConsignment: "open" as const,
       };
     }
     if (order.consignmentSettled && !(order.consignmentReceipts?.length) && tx.paymentMethod === "კონსიგნაცია") {
@@ -395,9 +401,15 @@ function stampOpenConsignment(transactions: Transaction[], orders: DistribuciaOr
         paymentMethod: "ქეში (ნაღდი)" as const,
         paymentStatus: "სრულად გადახდილი" as const,
         creditDueDate: undefined,
+        distribuciaConsignment: "settled" as const,
       };
     }
-    return tx;
+    if (tx.distribuciaConsignment === flag) return tx;
+    changed = true;
+    const copy = { ...tx };
+    if (flag) copy.distribuciaConsignment = flag;
+    else delete copy.distribuciaConsignment;
+    return copy;
   });
   return changed ? next : transactions;
 }

@@ -80,6 +80,8 @@ export interface Sale {
   creditDueDate?: string;
   /** polimeridistribucia აპის შეკვეთის ID */
   distribuciaOrderId?: string;
+  /** დისტრიბუციის კონსიგნაცია ამ დღეს — ღია ან გასტუმრებული */
+  distribuciaConsignment?: "open" | "settled";
   /** ნაწილი ანგარიშზე (გადმორიცხვა/ბარათი), დანარჩენი თანხა ქეშია */
   accountPaid?: number;
 }

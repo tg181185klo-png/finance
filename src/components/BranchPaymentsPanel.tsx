@@ -30,6 +30,7 @@ type DaySummary = {
   card: number;
   total: number;
   consignment: number;
+  consignmentMark: "open" | "settled" | null;
   zeroReports: number;
 };
 
@@ -120,6 +121,24 @@ export function groupSettlement(group: SalePaymentGroup) {
 
 function isDistributionGroup(group: SalePaymentGroup) {
   return group.branch === "დისტრიბუცია" || group.isDistribucia;
+}
+
+function lineConsignmentState(line: Sale): "open" | "settled" | null {
+  if (line.productName === "კონსიგნაციის გასტუმრება") return null;
+  if (line.distribuciaConsignment === "open" || line.distribuciaConsignment === "settled") {
+    return line.distribuciaConsignment;
+  }
+  if (line.source === "distribucia" && line.paymentMethod === "კონსიგნაცია") return "open";
+  return null;
+}
+
+function noteConsignment(cur: DaySummary, group: SalePaymentGroup) {
+  if (!isDistributionGroup(group)) return;
+  for (const line of group.lines) {
+    const state = lineConsignmentState(line);
+    if (state === "open") cur.consignmentMark = "open";
+    else if (state === "settled" && cur.consignmentMark !== "open") cur.consignmentMark = "settled";
+  }
 }
 
 export async function updateGroupPayment(
@@ -251,8 +270,10 @@ export default function BranchPaymentsPanel({
         card: 0,
         total: 0,
         consignment: 0,
+        consignmentMark: null,
         zeroReports: 0,
       };
+      noteConsignment(cur, group);
       if (isCreditGroup(group)) {
         const left = group.lines.reduce((s, l) => s + saleCreditRemaining(l), 0);
         cur.consignment += left > 0 ? left : group.total;
@@ -275,6 +296,7 @@ export default function BranchPaymentsPanel({
         card: 0,
         total: 0,
         consignment: 0,
+        consignmentMark: null,
         zeroReports: 0,
       };
       cur.zeroReports += 1;
@@ -479,19 +501,40 @@ export default function BranchPaymentsPanel({
               <tbody>
                 {daySummaries.map((day) => {
                   const isZeroOnly = day.groups === 0 && day.zeroReports > 0 && day.consignment <= 0;
+                  const mark = day.consignmentMark;
                   return (
                     <Fragment key={day.date}>
                       <tr
                         className={`border-b border-zinc-800/50 hover:bg-zinc-900/40 ${
-                          isZeroOnly ? "bg-zinc-900/50" : ""
+                          mark === "open"
+                            ? "bg-red-950/35"
+                            : mark === "settled"
+                              ? "bg-emerald-950/30"
+                              : isZeroOnly
+                                ? "bg-zinc-900/50"
+                                : ""
                         }`}
                       >
-                        <td className="py-2 pl-3 pr-3 font-medium">
+                        <td
+                          className={`py-2 pl-3 pr-3 font-medium ${
+                            mark === "open" ? "text-red-400" : mark === "settled" ? "text-emerald-400" : ""
+                          }`}
+                        >
                           {day.date}
                           {isZeroOnly && (
                             <span className="ml-2 text-[10px] font-normal text-zinc-500">ნულოვანი</span>
                           )}
-                          {day.consignment > 0 && (
+                          {mark === "open" && (
+                            <span className="ml-2 text-[10px] font-normal text-red-400">
+                              კონსიგნაცია{day.consignment > 0 ? ` ${formatMoney(day.consignment)}` : ""}
+                            </span>
+                          )}
+                          {mark === "settled" && (
+                            <span className="ml-2 text-[10px] font-normal text-emerald-400">
+                              კონსიგნაცია · გასტუმრებული
+                            </span>
+                          )}
+                          {!mark && day.consignment > 0 && (
                             <span className="ml-2 text-[10px] font-normal text-teal-400">
                               კონსიგნაცია {formatMoney(day.consignment)}
                             </span>
