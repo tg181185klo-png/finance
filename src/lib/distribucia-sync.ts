@@ -30,6 +30,7 @@ export type DistribuciaOrder = {
   consignment?: boolean;
   consignmentDue?: string;
   consignmentSettled?: boolean;
+  consignmentReceipts?: { date: string; quantity: number; amount: number }[];
 };
 
 export type DistribuciaDayCustomer = {
@@ -161,10 +162,11 @@ export function ordersToSales(
       const amount = Number(item.total) || quantity * Number(item.unitPrice || 0);
       if (quantity <= 0 || amount <= 0) return;
       const saleId = distribuciaSaleId(order.id, index);
-      const openConsignment = Boolean(order.consignment) && !order.consignmentSettled;
+      const hasReceipts = (order.consignmentReceipts?.length ?? 0) > 0;
+      const trackAsConsignment = Boolean(order.consignment) && (!order.consignmentSettled || hasReceipts);
       const settledAmount = itemSettledAmount(item);
       const savedMethod = resolveDistribuciaPaymentMethod(saleId, order.id, paymentMap);
-      const paymentMethod = openConsignment
+      const paymentMethod = trackAsConsignment
         ? "კონსიგნაცია"
         : order.consignmentSettled && savedMethod === "კონსიგნაცია"
           ? "ქეში (ნაღდი)"
@@ -184,14 +186,14 @@ export function ordersToSales(
         quantity,
         unitPrice: Number(item.unitPrice) || amount / quantity,
         amount,
-        paymentStatus: openConsignment ? "ბე (ავანსი)" : "სრულად გადახდილი",
+        paymentStatus: trackAsConsignment ? "ბე (ავანსი)" : "სრულად გადახდილი",
         paymentMethod,
         comment: customerComment(order),
         buyerName: order.storeName,
         recurrence: "ერთჯერადი",
         source: "distribucia",
         distribuciaOrderId: order.id,
-        ...(openConsignment
+        ...(trackAsConsignment
           ? {
               creditPaid: settledAmount,
               creditDueDate: order.consignmentDue || order.saleDate,
@@ -206,7 +208,67 @@ export function ordersToSales(
       sales.push(sale);
     });
   }
+  sales.push(...consignmentReceiptSales(orders, fromDate, branch));
   return sales;
+}
+
+function consignmentReceiptSales(orders: DistribuciaOrder[], fromDate: string, branch: Branch): Sale[] {
+  const sales: Sale[] = [];
+  for (const order of orders) {
+    if (order.deleted || !order.consignment) continue;
+    (order.consignmentReceipts ?? []).forEach((receipt, index) => {
+      const day = String(receipt?.date || "").slice(0, 10);
+      const amount = Number(receipt?.amount) || 0;
+      if (!day || day < fromDate || amount <= 0) return;
+      const quantity = Number(receipt.quantity) || 0;
+      sales.push({
+        id: `dist-paid-${order.id}-${index}`,
+        type: "sale",
+        date: `${day}T12:00:00.000Z`,
+        branch,
+        productCode: "კონსიგნაცია",
+        productName: "კონსიგნაციის გასტუმრება",
+        quantity,
+        unitPrice: quantity > 0 ? amount / quantity : amount,
+        amount,
+        paymentStatus: "სრულად გადახდილი",
+        paymentMethod: "ქეში (ნაღდი)",
+        comment: customerComment(order),
+        buyerName: order.storeName,
+        recurrence: "ერთჯერადი",
+        source: "distribucia",
+      });
+    });
+  }
+  return sales;
+}
+
+function ensureConsignmentReceipts(transactions: Transaction[], orders: DistribuciaOrder[], fromDate: string): Transaction[] {
+  const wanted = consignmentReceiptSales(orders, fromDate, "დისტრიბუცია");
+  const wantedIds = new Set(wanted.map((sale) => sale.id));
+  let changed = false;
+  const kept = transactions.filter((tx) => {
+    if (!String(tx.id).startsWith("dist-paid-")) return true;
+    if (wantedIds.has(tx.id)) return true;
+    changed = true;
+    return false;
+  });
+  const byId = new Map(kept.map((tx) => [tx.id, tx]));
+  const next = kept.slice();
+  for (const sale of wanted) {
+    const existing = byId.get(sale.id);
+    if (!existing || existing.type !== "sale") {
+      next.push(sale);
+      changed = true;
+      continue;
+    }
+    if (Math.abs(existing.amount - sale.amount) > 0.009 || existing.date.slice(0, 10) !== sale.date.slice(0, 10)) {
+      const index = next.findIndex((tx) => tx.id === sale.id);
+      if (index >= 0) next[index] = sale;
+      changed = true;
+    }
+  }
+  return changed ? next : transactions;
 }
 
 export function buildDistribuciaDailySummary(orders: DistribuciaOrder[], fromDate: string): DistribuciaDaySummary[] {
@@ -326,7 +388,7 @@ function stampOpenConsignment(transactions: Transaction[], orders: DistribuciaOr
         deliveryCompletedAt: tx.deliveryCompletedAt ?? order.saleDate,
       };
     }
-    if (order.consignmentSettled && tx.paymentMethod === "კონსიგნაცია") {
+    if (order.consignmentSettled && !(order.consignmentReceipts?.length) && tx.paymentMethod === "კონსიგნაცია") {
       changed = true;
       return {
         ...tx,
@@ -352,19 +414,15 @@ export function applyDistribuciaOrders(
   const paymentMap = buildDistribuciaPaymentMap(replacing);
   const newSales = ordersToSales(orders, fromDate, "დისტრიბუცია", paymentMap);
   const unchanged = distribuciaFingerprint(replacing) === distribuciaFingerprint(newSales);
-  if (unchanged) {
-    const stamped = stampOpenConsignment(transactions, orders);
-    if (stamped === transactions) {
-      return { transactions, unchanged: true, imported: newSales.length, removed: 0 };
-    }
-    return { transactions: stamped, unchanged: false, imported: newSales.length, removed: 0 };
-  }
-  const kept = removeDistribuciaSales(transactions, fromDate);
+  const base = unchanged
+    ? stampOpenConsignment(transactions, orders)
+    : [...newSales, ...removeDistribuciaSales(transactions, fromDate)];
+  const next = ensureConsignmentReceipts(base, orders, fromDate);
   return {
-    transactions: [...newSales, ...kept],
-    unchanged: false,
+    transactions: next,
+    unchanged: next === transactions,
     imported: newSales.length,
-    removed: transactions.length - kept.length,
+    removed: unchanged ? 0 : transactions.length - removeDistribuciaSales(transactions, fromDate).length,
   };
 }
 
