@@ -133,12 +133,20 @@ function lineConsignmentState(line: Sale): "open" | "settled" | null {
 }
 
 function noteConsignment(cur: DaySummary, group: SalePaymentGroup) {
-  if (!isDistributionGroup(group)) return;
+  const state = groupConsignmentState(group);
+  if (state === "open") cur.consignmentMark = "open";
+  else if (state === "settled" && cur.consignmentMark !== "open") cur.consignmentMark = "settled";
+}
+
+function groupConsignmentState(group: SalePaymentGroup): "open" | "settled" | null {
+  if (!isDistributionGroup(group)) return null;
+  let settled = false;
   for (const line of group.lines) {
     const state = lineConsignmentState(line);
-    if (state === "open") cur.consignmentMark = "open";
-    else if (state === "settled" && cur.consignmentMark !== "open") cur.consignmentMark = "settled";
+    if (state === "open") return "open";
+    if (state === "settled") settled = true;
   }
+  return settled ? "settled" : null;
 }
 
 export async function updateGroupPayment(
@@ -583,6 +591,7 @@ export default function BranchPaymentsPanel({
                               {(groupsByDay.get(day.date) ?? []).map((group) => {
                                 const opts = branchPaymentOptions(group.branch);
                                 const credit = isCreditGroup(group);
+                                const consignment = groupConsignmentState(group);
                                 const remaining = credit
                                   ? group.lines.reduce((s, l) => s + saleCreditRemaining(l), 0)
                                   : group.total;
@@ -593,25 +602,51 @@ export default function BranchPaymentsPanel({
                                   <div
                                     key={group.groupId}
                                     className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
-                                      credit
-                                        ? "border-teal-900/50 bg-teal-950/20"
-                                        : "border-zinc-800/80 bg-zinc-950/40"
+                                      consignment === "open"
+                                        ? "border-red-900/60 bg-red-950/30"
+                                        : consignment === "settled"
+                                          ? "border-emerald-900/50 bg-emerald-950/25"
+                                          : credit
+                                            ? "border-teal-900/50 bg-teal-950/20"
+                                            : "border-zinc-800/80 bg-zinc-950/40"
                                     }`}
                                   >
                                     {credit && (
-                                      <span className="min-w-[5.5rem] shrink-0 font-semibold text-teal-300">
+                                      <span
+                                        className={`min-w-[5.5rem] shrink-0 font-semibold ${
+                                          consignment === "open" ? "text-red-300" : "text-teal-300"
+                                        }`}
+                                      >
                                         {formatMoney(remaining)}
                                       </span>
                                     )}
                                     <div className="min-w-0 flex-1">
-                                      <p className="font-medium text-zinc-200">
+                                      <p
+                                        className={`font-medium ${
+                                          consignment === "open"
+                                            ? "text-red-300"
+                                            : consignment === "settled"
+                                              ? "text-emerald-300"
+                                              : "text-zinc-200"
+                                        }`}
+                                      >
                                         {combined && (
                                           <span className="mr-2 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
                                             {group.branch}
                                           </span>
                                         )}
                                         {group.label}
-                                        {credit && (
+                                        {consignment === "open" && (
+                                          <span className="ml-2 text-[10px] font-medium text-red-400">
+                                            კონსიგნაცია · გასასტუმრებელი
+                                          </span>
+                                        )}
+                                        {consignment === "settled" && (
+                                          <span className="ml-2 text-[10px] font-medium text-emerald-400">
+                                            კონსიგნაცია · გასტუმრებული
+                                          </span>
+                                        )}
+                                        {!consignment && credit && (
                                           <span className="ml-2 text-[10px] font-medium text-teal-400">
                                             კონსიგნაცია → მისაღები
                                           </span>
