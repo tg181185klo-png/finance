@@ -11,6 +11,7 @@ export type DistribuciaItem = {
   quantity: number;
   unitPrice: number;
   total: number;
+  settledQty?: number;
 };
 
 export type DistribuciaOrder = {
@@ -95,6 +96,14 @@ export function distribuciaSaleId(orderId: string, itemIndex: number) {
   return `dist-${orderId}-${itemIndex}`;
 }
 
+function itemSettledAmount(item: DistribuciaItem) {
+  const quantity = Number(item.quantity) || 0;
+  const amount = Number(item.total) || quantity * Number(item.unitPrice || 0);
+  const settledQty = Math.min(quantity, Math.max(0, Number(item.settledQty) || 0));
+  if (quantity <= 0 || settledQty <= 0) return 0;
+  return Math.round((settledQty / quantity) * amount * 100) / 100;
+}
+
 export function isDistribuciaSaleId(id: string) {
   return id.startsWith("dist-");
 }
@@ -153,6 +162,7 @@ export function ordersToSales(
       if (quantity <= 0 || amount <= 0) return;
       const saleId = distribuciaSaleId(order.id, index);
       const openConsignment = Boolean(order.consignment) && !order.consignmentSettled;
+      const settledAmount = itemSettledAmount(item);
       const savedMethod = resolveDistribuciaPaymentMethod(saleId, order.id, paymentMap);
       const paymentMethod = openConsignment
         ? "კონსიგნაცია"
@@ -183,7 +193,7 @@ export function ordersToSales(
         distribuciaOrderId: order.id,
         ...(openConsignment
           ? {
-              creditPaid: 0,
+              creditPaid: settledAmount,
               creditDueDate: order.consignmentDue || order.saleDate,
               quantityDelivered: quantity,
               deliveryCompletedAt: order.saleDate,
@@ -295,13 +305,22 @@ function stampOpenConsignment(transactions: Transaction[], orders: DistribuciaOr
     const open = Boolean(order.consignment) && !order.consignmentSettled;
     if (open) {
       const due = order.consignmentDue || order.saleDate;
-      if (tx.paymentMethod === "კონსიგნაცია" && tx.creditDueDate === due) return tx;
+      const index = Number(String(tx.id).match(/-(\d+)$/)?.[1]);
+      const item = Number.isInteger(index) ? order.items?.[index] : undefined;
+      const settledAmount = item ? itemSettledAmount(item) : 0;
+      if (
+        tx.paymentMethod === "კონსიგნაცია" &&
+        tx.creditDueDate === due &&
+        Math.abs((tx.creditPaid ?? 0) - settledAmount) < 0.009
+      ) {
+        return tx;
+      }
       changed = true;
       return {
         ...tx,
         paymentMethod: "კონსიგნაცია" as const,
         paymentStatus: "ბე (ავანსი)" as const,
-        creditPaid: tx.creditPaid ?? 0,
+        creditPaid: settledAmount,
         creditDueDate: due,
         quantityDelivered: tx.quantity,
         deliveryCompletedAt: tx.deliveryCompletedAt ?? order.saleDate,
