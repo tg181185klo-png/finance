@@ -33,9 +33,11 @@ import BranchesPaymentsHub from "@/components/BranchesPaymentsHub";
 import BankAccountPanel from "@/components/BankAccountPanel";
 import ActivityPanel from "@/components/ActivityPanel";
 import CostingPanel from "@/components/CostingPanel";
+import HomePanel from "@/components/HomePanel";
 import {
-  DASHBOARD_MENU_GROUPS,
-  MAIN_PAGE_TAB,
+  DASHBOARD_SECTIONS,
+  sectionForTab,
+  type DashboardSectionId,
   hiddenDashboardTabs,
   readHiddenTabIds,
   visibleDashboardTabs,
@@ -160,7 +162,7 @@ type DashboardProps = {
 };
 
 export default function Dashboard({ onLogout }: DashboardProps = {}) {
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>("home");
   const [menuOpen, setMenuOpen] = useState(true);
   const [hiddenTabs, setHiddenTabs] = useState<DashboardTabId[]>([]);
   const [store, setStore] = useState<Store | null>(null);
@@ -317,6 +319,29 @@ export default function Dashboard({ onLogout }: DashboardProps = {}) {
 
   const menuTabs = useMemo(() => visibleDashboardTabs(hiddenTabs), [hiddenTabs]);
   const hiddenMenuTabs = useMemo(() => hiddenDashboardTabs(hiddenTabs), [hiddenTabs]);
+  const visibleSections = useMemo(
+    () =>
+      DASHBOARD_SECTIONS.map((s) => ({ ...s, tabs: s.tabs.filter((t) => menuTabs.some((v) => v.id === t.id)) })).filter(
+        (s) => s.tabs.length > 0
+      ),
+    [menuTabs]
+  );
+  const activeSection = useMemo(() => sectionForTab(tab), [tab]);
+  const sectionTabs = useMemo(
+    () => activeSection.tabs.filter((t) => menuTabs.some((v) => v.id === t.id)),
+    [activeSection, menuTabs]
+  );
+  const lastTabBySection = useRef<Partial<Record<DashboardSectionId, DashboardTabId>>>({});
+  useEffect(() => {
+    lastTabBySection.current[activeSection.id] = tab;
+  }, [activeSection.id, tab]);
+  function openSection(id: DashboardSectionId) {
+    const section = visibleSections.find((s) => s.id === id);
+    if (!section) return;
+    const remembered = lastTabBySection.current[id];
+    const next = remembered && section.tabs.some((t) => t.id === remembered) ? remembered : section.tabs[0].id;
+    setTab(next);
+  }
 
   function unhideTab(id: DashboardTabId) {
     const next = hiddenTabs.filter((t) => t !== id);
@@ -1580,130 +1605,113 @@ export default function Dashboard({ onLogout }: DashboardProps = {}) {
   return (
     <div className="flex min-h-screen w-full">
       <aside
-        className={`sticky top-0 flex h-screen shrink-0 flex-col border-r border-zinc-800 bg-zinc-950 ${
-          menuOpen ? "w-44 overflow-y-auto px-2 py-2" : "w-7 items-center py-2"
+        className={`sticky top-0 hidden h-screen shrink-0 flex-col bg-[#10221A] text-[#CFE0D6] md:flex ${
+          menuOpen ? "w-56 overflow-y-auto px-3 py-4" : "w-12 items-center px-1 py-4"
         }`}
       >
-        <div className={`mb-2 flex items-center ${menuOpen ? "justify-between px-1" : "justify-center"}`}>
-          {menuOpen && <p className="text-[11px] font-semibold text-zinc-200">ფინანსები</p>}
+        <div className={`mb-5 flex items-center ${menuOpen ? "justify-between gap-2 px-1" : "flex-col gap-3"}`}>
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 flex-none items-center justify-center rounded-lg bg-[#1F9D6B] text-base font-bold text-[#FFFFFF]">
+              პ
+            </span>
+            {menuOpen && (
+              <span className="flex flex-col leading-tight">
+                <span className="text-[15px] font-bold text-[#FFFFFF]">პოლიმერი</span>
+                <span className="text-[11px] text-[#9FB8AA]">ფინანსები</span>
+              </span>
+            )}
+          </div>
           <button
             type="button"
             aria-label={menuOpen ? "მენიუს დახურვა" : "მენიუს გახსნა"}
             title={menuOpen ? "მენიუს დახურვა" : "მენიუს გახსნა"}
-            className="rounded px-1.5 py-0.5 text-sm leading-none text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+            className="rounded-md px-2 py-1 text-sm leading-none text-[#9FB8AA] hover:bg-[#1F3A2D] hover:text-[#FFFFFF]"
             onClick={toggleMenu}
           >
             {menuOpen ? "‹" : "›"}
           </button>
         </div>
         {menuOpen && (
-        <>
-        <nav className="space-y-3">
-          {menuTabs.some((v) => v.id === MAIN_PAGE_TAB.id) && (
-            <button
-              type="button"
-              className={`block w-full rounded px-2 py-1 text-left text-[12px] font-medium leading-snug ${
-                tab === MAIN_PAGE_TAB.id
-                  ? "bg-emerald-950 text-emerald-300"
-                  : "text-zinc-100 hover:bg-zinc-900"
-              }`}
-              onClick={() => setTab(MAIN_PAGE_TAB.id)}
-            >
-              {MAIN_PAGE_TAB.label}
-            </button>
-          )}
-          {DASHBOARD_MENU_GROUPS.map((group) => {
-            const pages = group.tabs.filter((t) => menuTabs.some((v) => v.id === t.id));
-            if (!pages.length) return null;
-            return (
-              <div key={group.label}>
-                <p className="px-2 pb-1 text-[10px] text-zinc-500">{group.label}</p>
-                <div className="space-y-0.5">
-                  {pages.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      className={`block w-full rounded px-2 py-1 text-left text-[12px] leading-snug ${
-                        tab === t.id
-                          ? "bg-emerald-950 text-emerald-300"
-                          : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
-                      }`}
-                      onClick={() => setTab(t.id)}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
+          <>
+            <nav aria-label="მთავარი მენიუ" className="flex flex-col gap-0.5">
+              {visibleSections.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  aria-current={activeSection.id === s.id ? "page" : undefined}
+                  className={`flex min-h-[40px] w-full items-center rounded-lg px-3 text-left text-[14px] ${
+                    activeSection.id === s.id
+                      ? "bg-[#1F3A2D] font-semibold text-[#FFFFFF]"
+                      : "text-[#CFE0D6] hover:bg-[#17301F] hover:text-[#FFFFFF]"
+                  }`}
+                  onClick={() => openSection(s.id)}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </nav>
+            {hiddenMenuTabs.length > 0 && (
+              <div className="mt-5 border-t border-[#23392E] pt-3">
+                <p className="px-3 pb-1 text-[11px] text-[#8FAA9B]">დამალული</p>
+                {hiddenMenuTabs.map((t) => (
+                  <button
+                    key={`h-${t.id}`}
+                    type="button"
+                    className="block w-full rounded-lg px-3 py-1.5 text-left text-[12px] text-[#9FB8AA] hover:bg-[#17301F] hover:text-[#FFFFFF]"
+                    onClick={() => unhideTab(t.id)}
+                  >
+                    {t.label}
+                  </button>
+                ))}
               </div>
-            );
-          })}
-        </nav>
-        {hiddenMenuTabs.length > 0 && (
-          <div className="mt-4 border-t border-zinc-800 pt-3">
-            <p className="px-2 pb-1 text-[10px] text-zinc-500">დამალული</p>
-            {hiddenMenuTabs.map((t) => (
-              <button
-                key={`h-${t.id}`}
-                type="button"
-                className="block w-full rounded px-2 py-1 text-left text-[12px] text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200"
-                onClick={() => unhideTab(t.id)}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-        )}
-        </>
+            )}
+            <div className="mt-auto border-t border-[#23392E] px-2 pt-3 text-[11px] leading-relaxed text-[#9FB8AA]">
+              {loading
+                ? "იტვირთება..."
+                : `${products.length} პროდუქტი · ${productSource === "google-sheets" ? "Google Sheets" : "ლოკალური ფაილი"}`}
+              {productsUpdatedAt && <span className="block">ბოლო სინქი {formatDate(productsUpdatedAt)}</span>}
+            </div>
+          </>
         )}
       </aside>
 
       <div className="min-w-0 flex-1">
       <header className="sticky top-0 z-40 border-b border-zinc-800 bg-zinc-950/95 backdrop-blur supports-[backdrop-filter]:bg-zinc-950/80">
-        <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5">
+        <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 lg:px-8">
           <div className="min-w-0">
-            <h1 className="text-sm font-semibold leading-tight">ფინანსური Dashboard</h1>
-            <p className="text-[11px] leading-tight text-zinc-500">
-              {loading
-                ? "იტვირთება..."
-                : `${products.length} პროდუქტი · ${productSource === "google-sheets" ? "Google Sheets" : "ლოკალური ფაილი"}${productsUpdatedAt ? ` · ${formatDate(productsUpdatedAt)}` : ""}`}
+            <h1 className="text-xl font-bold leading-tight text-zinc-50">{activeSection.label}</h1>
+            <p className="text-xs leading-tight text-zinc-500">
+              {period.label}
               {distribuciaNote && <span className="ml-1.5 text-violet-300">{distribuciaNote}</span>}
               {saveMsg && <span className="ml-1.5 text-emerald-400">{saveMsg}</span>}
             </p>
           </div>
-          <div className="ml-auto flex flex-wrap items-center gap-1.5">
-            <label className="flex items-center gap-1 text-[11px] text-zinc-500">
-              ფილიალი
-              <select
-                className="h-7 rounded border border-zinc-700 bg-zinc-900 px-1.5 text-xs text-zinc-100"
-                value={filter}
-                onChange={(e) => setFilter(e.target.value as Branch | "ყველა")}
-              >
-                <option value="ყველა">ყველა ფილიალი</option>
-                {BRANCHES.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex items-center gap-1 text-[11px] text-zinc-500">
-              პერიოდი
-              <select
-                className="h-7 rounded border border-zinc-700 bg-zinc-900 px-1.5 text-xs text-zinc-100"
-                value={periodMode}
-                onChange={(e) => setPeriodMode(e.target.value as PeriodMode)}
-              >
-                <option value="month">მიმდინარე თვე</option>
-                <option value="today">დღეს</option>
-                <option value="custom">პერიოდი...</option>
-              </select>
-            </label>
-            {periodMode === "custom" ? (
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <div role="group" aria-label="პერიოდი" className="flex items-center gap-0.5 rounded-full border border-zinc-800 bg-zinc-900 p-0.5">
+              {([
+                ["today", "დღეს"],
+                ["month", "თვე"],
+                ["custom", "პერიოდი"],
+              ] as [PeriodMode, string][]).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={periodMode === id}
+                  className={`min-h-[32px] rounded-full px-3 text-xs ${
+                    periodMode === id ? "bg-emerald-700 font-semibold text-[#FFFFFF]" : "text-zinc-400 hover:text-zinc-100"
+                  }`}
+                  onClick={() => setPeriodMode(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {periodMode === "custom" && (
               <>
                 <input
                   type="date"
                   aria-label="დან"
-                  className="h-7 rounded border border-zinc-700 bg-zinc-900 px-1.5 text-xs text-zinc-100"
+                  className="h-8 rounded-lg border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100"
                   value={customFrom}
                   min={OPERATIONAL_DATA_FROM}
                   onChange={(e) => setCustomFrom(e.target.value)}
@@ -1711,26 +1719,39 @@ export default function Dashboard({ onLogout }: DashboardProps = {}) {
                 <input
                   type="date"
                   aria-label="მდე"
-                  className="h-7 rounded border border-zinc-700 bg-zinc-900 px-1.5 text-xs text-zinc-100"
+                  className="h-8 rounded-lg border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100"
                   value={customTo}
                   min={OPERATIONAL_DATA_FROM}
                   onChange={(e) => setCustomTo(e.target.value)}
                 />
               </>
-            ) : (
-              <span className="text-[11px] text-zinc-500">{period.label}</span>
             )}
+            <label className="flex items-center gap-1.5 text-xs text-zinc-500">
+              ფილიალი
+              <select
+                className="h-8 rounded-lg border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-100"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value as Branch | "ყველა")}
+              >
+                <option value="ყველა">ყველა</option>
+                {BRANCHES.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </select>
+            </label>
             <ThemeToggle compact />
             <Link
               href="/registry"
-              className="rounded border border-zinc-700 px-2 py-0.5 text-[11px] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100"
+              className="rounded-lg border border-zinc-700 px-2.5 py-1 text-xs text-zinc-300 hover:border-zinc-500 hover:text-zinc-100"
             >
               რეესტრი
             </Link>
             {onLogout && (
               <button
                 type="button"
-                className="rounded border border-zinc-700 px-2 py-0.5 text-[11px] text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
+                className="rounded-lg border border-zinc-700 px-2.5 py-1 text-xs text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
                 onClick={() => void onLogout()}
               >
                 გასვლა
@@ -1738,9 +1759,43 @@ export default function Dashboard({ onLogout }: DashboardProps = {}) {
             )}
           </div>
         </div>
+        <nav aria-label="განყოფილებები" className="flex gap-1 overflow-x-auto border-t border-zinc-800 px-3 py-2 md:hidden">
+          {visibleSections.map((s) => (
+            <button
+              key={`m-${s.id}`}
+              type="button"
+              className={`whitespace-nowrap rounded-full px-3 py-1.5 text-xs ${
+                activeSection.id === s.id ? "bg-emerald-700 font-semibold text-[#FFFFFF]" : "text-zinc-400"
+              }`}
+              onClick={() => openSection(s.id)}
+            >
+              {s.label}
+            </button>
+          ))}
+        </nav>
+        {sectionTabs.length > 1 && (
+          <div role="tablist" aria-label={activeSection.label} className="flex gap-1 overflow-x-auto px-4 pb-2 lg:px-8">
+            {sectionTabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.id}
+                className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm ${
+                  tab === t.id
+                    ? "bg-zinc-800 font-semibold text-zinc-50"
+                    : "text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200"
+                }`}
+                onClick={() => setTab(t.id)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        )}
       </header>
 
-      <main className="w-full px-3 py-4 sm:px-4 sm:py-5 lg:px-6 xl:px-8">
+      <main className="w-full px-4 py-5 lg:px-8">
       {error && (
         <div className="mb-4 rounded-lg border border-red-800 bg-red-950/50 px-4 py-3 text-sm text-red-300">{error}</div>
       )}
@@ -1758,6 +1813,20 @@ export default function Dashboard({ onLogout }: DashboardProps = {}) {
             Google Sheets → გაზიარება → „ინტერნეტზე ყველას“ (მნახველი) ან ფაილი → გამოქვეყნება ვებზე
           </p>
         </div>
+      )}
+
+      {tab === "home" && !loading && (
+        <HomePanel
+          transactions={operationalTx}
+          branchReports={branchReports}
+          branchCash={activeStore.branchCash}
+          openingByMonth={activeStore.openingByMonth}
+          obligations={activeStore.obligations}
+          bankLedgerReviewed={activeStore.bankLedgerReviewed ?? {}}
+          period={period}
+          branchFilter={filter}
+          onOpen={(next) => setTab(next)}
+        />
       )}
 
       {tab === "system" && (

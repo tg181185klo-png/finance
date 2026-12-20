@@ -1,6 +1,10 @@
-/** ადმინ მენიუ — ჯერ წიგნი, მერე მხოლოდ იმ წიგნის გვერდები */
+/**
+ * ადმინ მენიუ — 8 განყოფილება. თითოეულში ძველი გვერდები ქვე-ჩანართებადაა,
+ * ასე რომ არაფერი დაკარგულა, უბრალოდ ერთი საქმე ერთ ადგილასაა.
+ */
 
 export type DashboardTabId =
+  | "home"
   | "system"
   | "owner"
   | "main"
@@ -22,57 +26,109 @@ export type DashboardTabId =
 
 export type DashboardTab = { id: DashboardTabId; label: string };
 
-/** მთავარი ეკრანი — ოთხი წიგნის ზემოთ, იგივე overview პანელი. */
-export const MAIN_PAGE_TAB: DashboardTab = { id: "overview", label: "მთავარი გვერდი" };
+export type DashboardSectionId =
+  | "home"
+  | "sales"
+  | "expenses"
+  | "money"
+  | "obligations"
+  | "products"
+  | "team"
+  | "reports";
 
-/** ზედა რიგი ოთხი წიგნია. დანარჩენი გვერდი იმ წიგნშია, სადაც ეძებ. */
-export const DASHBOARD_MENU_GROUPS: { label: string; tabs: DashboardTab[] }[] = [
+export type DashboardSection = {
+  id: DashboardSectionId;
+  label: string;
+  /** პირველი ჩანართი იხსნება განყოფილებაზე დაჭერისას */
+  tabs: DashboardTab[];
+};
+
+export const DASHBOARD_SECTIONS: DashboardSection[] = [
   {
-    label: "შემოსავალი",
+    id: "home",
+    label: "მთავარი",
     tabs: [
-      { id: "main", label: "შემოსავლის ჩაწერა" },
-      { id: "clients", label: "მომხმარებლები" },
-      { id: "employee-bonus", label: "ვინ მოიყვანა და ბონუსი" },
-      { id: "branches", label: "ფილიალები" },
-      { id: "employees", label: "თანამშრომლები" },
-      { id: "inventory", label: "მარაგი" },
+      { id: "home", label: "მიმოხილვა" },
+      { id: "owner", label: "მაჩვენებლები" },
+      { id: "overview", label: "დეტალური ხედი" },
     ],
   },
   {
-    label: "ხარჯი",
+    id: "sales",
+    label: "გაყიდვები",
+    tabs: [
+      { id: "main", label: "გაყიდვის ჩაწერა" },
+      { id: "clients", label: "კლიენტები" },
+      { id: "employee-bonus", label: "ბონუსები" },
+    ],
+  },
+  {
+    id: "expenses",
+    label: "ხარჯები",
     tabs: [
       { id: "expenses", label: "ხარჯის ჩაწერა" },
       { id: "card-spend", label: "ანგარიშიდან ხარჯი" },
+    ],
+  },
+  {
+    id: "money",
+    label: "ფული",
+    tabs: [
+      { id: "balances", label: "ნაშთები" },
+      { id: "bank", label: "ბანკი და ამონაწერი" },
+      { id: "payments", label: "ფილიალის გადახდები" },
+    ],
+  },
+  {
+    id: "obligations",
+    label: "ვალდებულებები",
+    tabs: [{ id: "obligations", label: "გადასახდელი და მისაღები" }],
+  },
+  {
+    id: "products",
+    label: "პროდუქცია",
+    tabs: [
+      { id: "inventory", label: "მარაგი" },
       { id: "costing", label: "თვითღირებულება" },
     ],
   },
   {
-    label: "ვალდებულებები",
+    id: "team",
+    label: "ფილიალები და გუნდი",
     tabs: [
-      { id: "obligations", label: "მიმდინარე ვალდებულებები" },
-      { id: "balances", label: "საიდან გავისტუმრო" },
-      { id: "payments", label: "გადახდები" },
-      { id: "bank", label: "საბანკო ანგარიში" },
+      { id: "branches", label: "ფილიალები" },
+      { id: "employees", label: "თანამშრომლები" },
     ],
   },
   {
+    id: "reports",
     label: "რეპორტები",
     tabs: [
-      { id: "actions", label: "მოქმედებები" },
-      { id: "reports", label: "რეპორტების ამოღება" },
-      { id: "owner", label: "მფლობელის მაჩვენებლები" },
-      { id: "system", label: "აღრიცხვის რუკა" },
+      { id: "reports", label: "ექსპორტი" },
+      { id: "actions", label: "ცვლილებების ისტორია" },
+      { id: "system", label: "დახმარება" },
     ],
   },
 ];
 
-export const ALL_DASHBOARD_TABS: DashboardTab[] = [
-  MAIN_PAGE_TAB,
-  ...DASHBOARD_MENU_GROUPS.flatMap((g) => g.tabs),
-];
+/** მთავარი ეკრანი */
+export const MAIN_PAGE_TAB: DashboardTab = { id: "home", label: "მთავარი" };
+
+/** ძველი ჯგუფური სტრუქტურა — თავსებადობისთვის (სხვა კოდი ჯერ კიდევ შეიძლება იყენებდეს). */
+export const DASHBOARD_MENU_GROUPS: { label: string; tabs: DashboardTab[] }[] = DASHBOARD_SECTIONS.map((s) => ({
+  label: s.label,
+  tabs: s.tabs,
+}));
+
+export const ALL_DASHBOARD_TABS: DashboardTab[] = DASHBOARD_SECTIONS.flatMap((s) => s.tabs);
+
+export function sectionForTab(id: DashboardTabId): DashboardSection {
+  return DASHBOARD_SECTIONS.find((s) => s.tabs.some((t) => t.id === id)) ?? DASHBOARD_SECTIONS[0];
+}
 
 export function menuGroupForTab(id: DashboardTabId) {
-  return DASHBOARD_MENU_GROUPS.find((g) => g.tabs.some((t) => t.id === id)) ?? DASHBOARD_MENU_GROUPS[0];
+  const s = sectionForTab(id);
+  return { label: s.label, tabs: s.tabs };
 }
 
 const HIDDEN_KEY = "finance-dashboard-hidden-tabs";
@@ -85,7 +141,9 @@ export function readHiddenTabIds(): DashboardTabId[] {
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
     const allowed = new Set(ALL_DASHBOARD_TABS.map((t) => t.id));
-    return parsed.filter((id): id is DashboardTabId => typeof id === "string" && allowed.has(id as DashboardTabId));
+    return parsed.filter(
+      (id): id is DashboardTabId => typeof id === "string" && id !== "home" && allowed.has(id as DashboardTabId)
+    );
   } catch {
     return [];
   }
@@ -93,7 +151,11 @@ export function readHiddenTabIds(): DashboardTabId[] {
 
 export function writeHiddenTabIds(ids: DashboardTabId[]) {
   if (typeof window === "undefined") return;
-  localStorage.setItem(HIDDEN_KEY, JSON.stringify([...new Set(ids)]));
+  try {
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify([...new Set(ids)]));
+  } catch {
+    /* localStorage მიუწვდომელია */
+  }
 }
 
 export function visibleDashboardTabs(hidden: DashboardTabId[]): DashboardTab[] {
