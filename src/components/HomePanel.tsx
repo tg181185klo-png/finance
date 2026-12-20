@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import type { Branch, BranchCash, BranchDailyReport, Obligation, Transaction } from "@/lib/types";
 import type { ResolvedPeriod } from "@/lib/period-filter";
 import type { DashboardTabId } from "@/lib/dashboard-menu";
@@ -9,7 +9,7 @@ import { computeScopePeriodStats } from "@/lib/flow-detail";
 import { txMatchesBranchFilter } from "@/lib/branch-allocation";
 import { FRESH_START_DATE } from "@/lib/report-config";
 import { tbilisiToday } from "@/lib/tbilisi-day";
-import { BRANCHES } from "@/lib/constants";
+import { BRANCHES, KUTAISI_DISTRIB_BRANCHES } from "@/lib/constants";
 import {
   calcBalancesUpToDate,
   currentMonth,
@@ -37,6 +37,10 @@ type Tone = "red" | "amber" | "blue";
 type Todo = { id: string; tone: Tone; title: string; meta: string; action: string; tab: DashboardTabId };
 
 const RETAIL_BRANCHES: Branch[] = ["ქუთაისი", "ლილო", "დიღომი"];
+/** დისტრიბუციის ფული ქუთაისის სალაროში გროვდება და იქიდანვე იხარჯება — ერთი საერთო სალაროა. */
+const SHARED_TILL: Branch[] = KUTAISI_DISTRIB_BRANCHES;
+const SHARED_TILL_LABEL = "ქუთაისი + დისტრიბუცია";
+const inSharedTill = (b: Branch | "ყველა") => b !== "ყველა" && SHARED_TILL.includes(b);
 
 const TONE_DOT: Record<Tone, string> = {
   red: "bg-red-500",
@@ -83,10 +87,16 @@ export default function HomePanel({
 
   const balanceOpening = period.to >= FRESH_START_DATE ? undefined : branchCash;
 
-  const balances = useMemo(
-    () => calcBalancesUpToDate(transactions, scope, balanceOpening, period.to, openingByMonth),
-    [transactions, scope, balanceOpening, period.to, openingByMonth]
-  );
+  const balances = useMemo(() => {
+    if (!inSharedTill(scope)) {
+      return calcBalancesUpToDate(transactions, scope, balanceOpening, period.to, openingByMonth);
+    }
+    // ერთი ფილიალი საერთო სალაროდან — ფული ორივეს ერთად ითვლება
+    return SHARED_TILL.map((b) => calcBalancesUpToDate(transactions, b, balanceOpening, period.to, openingByMonth)).reduce(
+      (acc, x) => ({ ...acc, cash: acc.cash + x.cash, card: acc.card + x.card, bank: acc.bank + x.bank }),
+      { total: 0, cash: 0, card: 0, bank: 0, credit: 0, revenue: 0, expenses: 0 }
+    );
+  }, [transactions, scope, balanceOpening, period.to, openingByMonth]);
 
   const branchRows = useMemo(() => {
     const list = branchFilter === "ყველა" ? BRANCHES : [branchFilter];
@@ -106,8 +116,44 @@ export default function HomePanel({
           salesCount,
         };
       })
-      .sort((a, b) => b.revenue - a.revenue);
+      .sort((a, b) => {
+        // საერთო სალაროს ფილიალები ერთად, თავში
+        const ga = SHARED_TILL.indexOf(a.branch);
+        const gb = SHARED_TILL.indexOf(b.branch);
+        if (ga >= 0 || gb >= 0) return (ga < 0 ? 99 : ga) - (gb < 0 ? 99 : gb);
+        return b.revenue - a.revenue;
+      });
   }, [transactions, branchFilter, period.from, period.to, balanceOpening, openingByMonth]);
+
+  /** საერთო სალარო (ქუთაისი + დისტრიბუცია) — მხოლოდ მაშინ, როცა ორივე ჩანს */
+  const sharedTill = useMemo(() => {
+    const rows = branchRows.filter((r) => SHARED_TILL.includes(r.branch));
+    if (rows.length < 2) return null;
+    return rows.reduce(
+      (acc, r) => ({
+        revenue: acc.revenue + r.revenue,
+        expense: acc.expense + r.expense,
+        net: acc.net + r.net,
+        cash: acc.cash + r.cash,
+      }),
+      { revenue: 0, expense: 0, net: 0, cash: 0 }
+    );
+  }, [branchRows]);
+
+  /** სალაროები: საერთო (ქუთ.+დისტრ.) + დანარჩენი ცალ-ცალკე */
+  const tills = useMemo(() => {
+    const list: { label: string; cash: number }[] = [];
+    if (sharedTill) list.push({ label: SHARED_TILL_LABEL, cash: sharedTill.cash });
+    for (const r of branchRows) {
+      if (sharedTill && SHARED_TILL.includes(r.branch)) continue;
+      if (inSharedTill(r.branch)) {
+        list.push({ label: `${SHARED_TILL_LABEL} (საერთო)`, cash: balances.cash });
+        continue;
+      }
+      list.push({ label: r.branch, cash: r.cash });
+    }
+    return list;
+  }, [branchRows, sharedTill, balances.cash]);
 
   const branchTotals = useMemo(
     () =>
@@ -222,12 +268,12 @@ export default function HomePanel({
         tab: "branches",
       });
     }
-    for (const r of branchRows) {
+    for (const r of tills) {
       if (r.cash < -0.004) {
         list.push({
-          id: `neg-${r.branch}`,
+          id: `neg-${r.label}`,
           tone: "amber",
-          title: `${r.branch}: სალარო მინუსშია`,
+          title: `${r.label}: სალარო მინუსშია`,
           meta: `${formatMoney(r.cash)} — შეამოწმე გაუტარებელი შემოსავალი ან ხარჯის წყარო`,
           action: "შემოწმება",
           tab: "balances",
@@ -255,7 +301,7 @@ export default function HomePanel({
       });
     }
     return list;
-  }, [dueSoon, overdue, overdueSum, missingReports, branchRows, unreviewedCount, branchFilter, branchTotals.revenue, stats.revenueTotal, today]);
+  }, [dueSoon, overdue, overdueSum, missingReports, tills, branchRows, unreviewedCount, branchFilter, branchTotals.revenue, stats.revenueTotal, today]);
 
   const left = todos.filter((t) => !done[t.id]).length;
   const moneyNow = balances.cash + balances.card + balances.bank;
@@ -326,18 +372,57 @@ export default function HomePanel({
                   </tr>
                 </thead>
                 <tbody>
-                  {branchRows.map((r) => (
-                    <tr key={r.branch} className="border-b border-zinc-800/70">
-                      <th scope="row" className="py-2.5 pr-3 text-left font-medium text-zinc-100">
-                        {r.branch}
-                        <span className="block text-xs font-normal text-zinc-500">{r.salesCount} გაყიდვა</span>
-                      </th>
-                      <td className="px-3 py-2.5 text-right tabular-nums">{money(r.revenue)}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">{money(r.expense)}</td>
-                      <td className={`px-3 py-2.5 text-right font-semibold tabular-nums ${signCls(r.net)}`}>{money(r.net)}</td>
-                      <td className={`py-2.5 pl-3 text-right tabular-nums ${r.cash < -0.004 ? "text-red-400" : ""}`}>{money(r.cash)}</td>
-                    </tr>
-                  ))}
+                  {branchRows.map((r) => {
+                    const shared = sharedTill !== null && SHARED_TILL.includes(r.branch);
+                    const lastShared = shared && r.branch === SHARED_TILL[SHARED_TILL.length - 1];
+                    const singleShared = sharedTill === null && inSharedTill(r.branch);
+                    const cash = singleShared ? balances.cash : r.cash;
+                    return (
+                      <Fragment key={r.branch}>
+                        <tr className={shared ? "" : "border-b border-zinc-800/70"}>
+                          <th scope="row" className={`py-2.5 pr-3 text-left font-medium text-zinc-100 ${shared ? "pl-3" : ""}`}>
+                            {r.branch}
+                            <span className="block text-xs font-normal text-zinc-500">{r.salesCount} გაყიდვა</span>
+                          </th>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{money(r.revenue)}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{money(r.expense)}</td>
+                          <td className={`px-3 py-2.5 text-right font-semibold tabular-nums ${signCls(r.net)}`}>{money(r.net)}</td>
+                          {shared ? (
+                            <td className="py-2.5 pl-3 text-right text-xs text-zinc-500" title="საერთო სალარო — იხ. ქვემოთ">
+                              საერთო ↓
+                            </td>
+                          ) : (
+                            <td className={`py-2.5 pl-3 text-right tabular-nums ${cash < -0.004 ? "text-red-400" : ""}`}>
+                              {money(cash)}
+                              {singleShared && (
+                                <span className="block text-[11px] text-zinc-500">საერთო სალარო</span>
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                        {lastShared && sharedTill && (
+                          <tr className="border-b border-zinc-800/70 bg-zinc-800/30">
+                            <th scope="row" className="py-2.5 pl-3 pr-3 text-left font-semibold text-zinc-100">
+                              {SHARED_TILL_LABEL}
+                              <span className="block text-xs font-normal text-zinc-500">ერთი სალარო</span>
+                            </th>
+                            <td className="px-3 py-2.5 text-right font-semibold tabular-nums">{money(sharedTill.revenue)}</td>
+                            <td className="px-3 py-2.5 text-right font-semibold tabular-nums">{money(sharedTill.expense)}</td>
+                            <td className={`px-3 py-2.5 text-right font-semibold tabular-nums ${signCls(sharedTill.net)}`}>
+                              {money(sharedTill.net)}
+                            </td>
+                            <td
+                              className={`py-2.5 pl-3 text-right font-semibold tabular-nums ${
+                                sharedTill.cash < -0.004 ? "text-red-400" : ""
+                              }`}
+                            >
+                              {money(sharedTill.cash)}
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
                 </tbody>
                 {branchRows.length > 1 && (
                   <tfoot>
@@ -353,7 +438,8 @@ export default function HomePanel({
               </table>
             </div>
             <p className="mt-3 text-xs text-zinc-500">
-              სალარო = ქეში ხელზე. ანგარიშზე (ბარათი + ჩარიცხვები): {formatMoney(accountNow)}.
+              სალარო = ქეში ხელზე. დისტრიბუციის ფული ქუთაისის სალაროში გროვდება და იქიდან იხარჯება, ამიტომ ორივეს ერთი
+              სალარო აქვს. ანგარიშზე (ბარათი + ჩარიცხვები): {formatMoney(accountNow)}.
             </p>
           </section>
 
